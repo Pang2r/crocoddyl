@@ -234,6 +234,15 @@ class ActionModelCodeGenTpl : public ActionModelAbstractTpl<_Scalar> {
    * posture as an equilibrium point, i.e. for
    * \f$\mathbf{f^q_x}\delta\mathbf{q}+\mathbf{f_u}\delta\mathbf{u}=\mathbf{0}\f$
    *
+   * This function is not code generated. It is evaluated with the original
+   * action model (see `get_model()`), using the data stored in
+   * `ActionDataCodeGenTpl::model_data`. The quasi-static computation relies on
+   * pseudo-inverses (Eigen::JacobiSVD), whose data-dependent branches are
+   * frozen when taping. That gives results that are only valid at the taping
+   * point and, for contact models, NaN constants that do not compile. It is
+   * also not performance critical, as it is typically called once to
+   * warm-start a problem.
+   *
    * @param[in] data    Action data
    * @param[out] u      Quasic static commands
    * @param[in] x       State point (velocity has to be zero)
@@ -243,8 +252,8 @@ class ActionModelCodeGenTpl : public ActionModelAbstractTpl<_Scalar> {
   virtual void quasiStatic(const std::shared_ptr<ActionDataAbstract>& data,
                            Eigen::Ref<VectorXs> u,
                            const Eigen::Ref<const VectorXs>& x,
-                           const std::size_t /*maxiter = 100*/,
-                           const Scalar /*tol*/) override;
+                           const std::size_t maxiter = 100,
+                           const Scalar tol = Scalar(1e-9)) override;
 
   /**
    * @brief Cast the codegen action model to a different scalar type.
@@ -589,6 +598,9 @@ struct ActionDataCodeGenTpl : public ActionDataAbstractTpl<_Scalar> {
     Yh.setZero();
     Yh_T.setZero();
     Y3.setZero();
+    if (m->get_model() != nullptr) {
+      model_data = m->get_model()->createData();
+    }
   }
 
   using Base::cost;
@@ -643,6 +655,8 @@ struct ActionDataCodeGenTpl : public ActionDataAbstractTpl<_Scalar> {
   VectorXs Yh_T;  //!< Terminal local cost-Hessian blocks used by autodiff
   VectorXs Y3;    //!< Dependent variables used by the quasiStatic function
   std::shared_ptr<ParameterDataManagerTpl<Scalar>> params_data;
+  std::shared_ptr<Base> model_data;  //!< Data of the original action model,
+                                     //!< used to evaluate quasiStatic
 
   template <template <typename Scalar> class Model>
   void set_Y1(Model<Scalar>* const model) {

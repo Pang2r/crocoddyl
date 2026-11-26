@@ -752,15 +752,18 @@ void ActionModelCodeGenTpl<Scalar>::syncDataParameters(Data* const data) const {
 template <typename Scalar>
 void ActionModelCodeGenTpl<Scalar>::quasiStatic(
     const std::shared_ptr<ActionDataAbstract>& data, Eigen::Ref<VectorXs> u,
-    const Eigen::Ref<const VectorXs>& x, const std::size_t /*maxiter = 100*/,
-    const Scalar /*tol*/) {
+    const Eigen::Ref<const VectorXs>& x, const std::size_t maxiter,
+    const Scalar tol) {
   START_PROFILER("ActionModelCodeGen::quasiStatic");
   Data* d = static_cast<Data*>(data.get());
-  d->X3 = x;
-  START_PROFILER("ActionModelCodeGen::quasiStatic::ForwardZero");
-  quasiStaticFun_->ForwardZero(d->X3, d->Y3);
-  STOP_PROFILER("ActionModelCodeGen::quasiStatic::ForwardZero");
-  u = Eigen::Map<VectorXs>(d->Y3.data(), nu_);
+  if (model_ == nullptr || d->model_data == nullptr) {
+    throw_pretty(
+        "Invalid argument: quasiStatic is evaluated with the original action "
+        "model, which is not available for this code-generated model");
+  }
+  // quasiStatic is not code generated (see recordQuasiStatic), so we evaluate
+  // it with the original action model.
+  model_->quasiStatic(d->model_data, u, x, maxiter, tol);
   STOP_PROFILER("ActionModelCodeGen::quasiStatic");
 }
 
@@ -1108,9 +1111,12 @@ template <typename Scalar>
 void ActionModelCodeGenTpl<Scalar>::recordQuasiStatic() {
   // Define the quasiStatic's input as the independent variables
   CppAD::Independent(ad_X3_);
-  // The generated model is used for calc/calcDiff. Taping the underlying
-  // quasiStatic path can introduce NaNs for contact models through pseudo
-  // inverse branches, so keep this symbol structurally valid and deterministic.
+  // quasiStatic is not taped: it relies on pseudo-inverses (Eigen::JacobiSVD)
+  // whose data-dependent branches are frozen at taping time, which can
+  // introduce NaN constants for contact models. Instead, quasiStatic() is
+  // evaluated with the original action model. We still generate this
+  // placeholder (zero) function so that the generated library keeps the
+  // quasiStatic symbol and its layout is unchanged.
   ad_Y3_.setZero();
   // Define quasiStatic's output as the dependent variable
   ad_quasiStatic_->Dependent(ad_X3_, ad_Y3_);

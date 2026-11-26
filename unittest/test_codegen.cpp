@@ -2289,6 +2289,70 @@ void test_codegen_observer_state_environment_analytic_lpp() {
   BOOST_CHECK_GE(codegen_Lpp_delta.diagonal().minCoeff() + tol, expected_scale);
 }
 
+template <typename Scalar>
+void check_codegen_quasistatic(
+    const std::shared_ptr<crocoddyl::ActionModelAbstractTpl<Scalar>>& modelD,
+    const std::shared_ptr<crocoddyl::ActionModelAbstractTpl<Scalar>>& modelCG,
+    const std::string& name) {
+  typedef typename crocoddyl::MathBaseTpl<Scalar>::VectorXs VectorXs;
+  const Scalar tol = Scalar(1e-9);
+  const std::shared_ptr<crocoddyl::ActionDataAbstractTpl<Scalar>> dataD =
+      modelD->createData();
+  const std::shared_ptr<crocoddyl::ActionDataAbstractTpl<Scalar>> dataCG =
+      modelCG->createData();
+  const std::size_t nu = modelD->get_nu();
+  for (std::size_t i = 0; i < 5; ++i) {
+    // quasiStatic requires a state with zero velocity
+    VectorXs x = modelD->get_state()->rand();
+    x.tail(modelD->get_state()->get_nv()).setZero();
+    VectorXs uD = VectorXs::Zero(nu);
+    VectorXs uCG = VectorXs::Zero(nu);
+    modelD->quasiStatic(dataD, uD, x);
+    modelCG->quasiStatic(dataCG, uCG, x);
+    BOOST_CHECK(uD.allFinite());
+    BOOST_CHECK(uCG.allFinite());
+    // The original model gives non-zero controls under gravity, so this also
+    // guards against a placeholder (zero) output.
+    BOOST_CHECK(uD.norm() > Scalar(1e-6));
+    check_codegen_matrix_approx(uCG, uD, tol, name + " quasiStatic");
+    // quasiStatic_x goes through the same virtual function
+    check_codegen_matrix_approx(modelCG->quasiStatic_x(dataCG, x), uD, tol,
+                                name + " quasiStatic_x");
+  }
+}
+
+void test_codegen_quasistatic() {
+  typedef double Scalar;
+  typedef CppAD::cg::CG<Scalar> CGScalar;
+  typedef CppAD::AD<CGScalar> ADScalar;
+  // Fixed-base arm, code generated from the double model
+  std::shared_ptr<crocoddyl::ActionModelAbstractTpl<Scalar>> armD =
+      build_arm_action_model<Scalar>();
+  std::shared_ptr<crocoddyl::ActionModelAbstractTpl<Scalar>> armCG =
+      std::make_shared<crocoddyl::ActionModelCodeGenTpl<Scalar>>(
+          armD, "pyrene_arm_quasistatic", false, 3, change_env<ADScalar>,
+          crocoddyl::defaultCompilerType(), "-O0");
+  check_codegen_quasistatic<Scalar>(armD, armCG, "arm");
+
+  // Floating-base biped in contact (pseudo-inverse of the contact Jacobian),
+  // code generated from the AD model
+  std::shared_ptr<crocoddyl::ActionModelAbstractTpl<Scalar>> bipedD =
+      build_bipedal_action_model<Scalar>();
+  std::shared_ptr<crocoddyl::ActionModelAbstractTpl<ADScalar>> bipedAD =
+      build_bipedal_action_model<ADScalar>();
+  const typename crocoddyl::ActionModelCodeGenTpl<Scalar>::ParamsEnvironment
+      empty_update =
+          [](std::shared_ptr<crocoddyl::ActionModelAbstractTpl<ADScalar>>,
+             const Eigen::Ref<
+                 const typename crocoddyl::MathBaseTpl<ADScalar>::VectorXs>&) {
+          };
+  std::shared_ptr<crocoddyl::ActionModelAbstractTpl<Scalar>> bipedCG =
+      std::make_shared<crocoddyl::ActionModelCodeGenTpl<Scalar>>(
+          bipedAD, "pyrene_biped_quasistatic", false, 0, empty_update,
+          crocoddyl::defaultCompilerType(), "-O0");
+  check_codegen_quasistatic<Scalar>(bipedD, bipedCG, "biped");
+}
+
 void test_codegen_cost_sum_cast_preserves_np() {
   typedef double Scalar;
   typedef CppAD::cg::CG<Scalar> CGScalar;
@@ -2335,6 +2399,7 @@ bool init_function() {
   ts->add(BOOST_TEST_CASE(&test_codegen_cost_sum_cast_preserves_np));
   ts->add(BOOST_TEST_CASE(&test_codegen_4DoFArm));
   ts->add(BOOST_TEST_CASE(&test_codegen_bipedal));
+  ts->add(BOOST_TEST_CASE(&test_codegen_quasistatic));
   ts->add(BOOST_TEST_CASE(&test_codegen_freeflyer_autodiff_manifold));
   ts->add(BOOST_TEST_CASE(&test_codegen_parameterized_lqr));
   ts->add(BOOST_TEST_CASE(&test_codegen_parameterized_lqr_float32));
