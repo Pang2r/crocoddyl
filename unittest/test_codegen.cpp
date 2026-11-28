@@ -1551,33 +1551,41 @@ void test_codegen_freeflyer_autodiff_manifold() {
       runningModelCG->createData();
   std::shared_ptr<crocoddyl::ActionDataAbstractTpl<Scalar>> runningDataD =
       runningModelD->createData();
-  const VectorXs x_rand = runningModelCG->get_state()->rand();
-  const VectorXs u_rand = VectorXs::Random(runningModelCG->get_nu());
-  runningModelD->calc(runningDataD, x_rand, u_rand);
-  runningModelD->calcDiff(runningDataD, x_rand, u_rand);
-  runningModelCG->calc(runningDataCG, x_rand, u_rand);
-  runningModelCG->calcDiff(runningDataCG, x_rand, u_rand);
+  // The autodiff derivatives differentiate the state difference at the
+  // identity, where the SE(3) log has a removable singularity. Whether a state
+  // hits it depends on round-off, so several random states are checked.
+  const std::size_t nsamples = 10;
+  VectorXs x_rand, u_rand;
+  for (std::size_t k = 0; k < nsamples; ++k) {
+    x_rand = runningModelCG->get_state()->rand();
+    u_rand = VectorXs::Random(runningModelCG->get_nu());
+    runningModelD->calc(runningDataD, x_rand, u_rand);
+    runningModelD->calcDiff(runningDataD, x_rand, u_rand);
+    runningModelCG->calc(runningDataCG, x_rand, u_rand);
+    runningModelCG->calcDiff(runningDataCG, x_rand, u_rand);
 
-  check_codegen_matrix_approx(runningDataCG->xnext, runningDataD->xnext, tol_x,
-                              "freeflyer-autodiff xnext");
-  BOOST_CHECK_CLOSE(runningDataCG->cost, runningDataD->cost, Scalar(1e-10));
-  check_codegen_matrix_approx(runningDataCG->Lx, runningDataD->Lx, tol_diff,
-                              "freeflyer-autodiff Lx");
-  check_codegen_matrix_approx(runningDataCG->Lu, runningDataD->Lu, tol_diff,
-                              "freeflyer-autodiff Lu");
-  check_codegen_matrix_approx(runningDataCG->Fx, runningDataD->Fx, tol_diff,
-                              "freeflyer-autodiff Fx");
-  check_codegen_matrix_approx(runningDataCG->Fu, runningDataD->Fu, tol_diff,
-                              "freeflyer-autodiff Fu");
-  check_codegen_matrix_finite(runningDataCG->Lxx, "freeflyer-autodiff Lxx");
-  check_codegen_matrix_finite(runningDataCG->Lxu, "freeflyer-autodiff Lxu");
-  check_codegen_matrix_finite(runningDataCG->Luu, "freeflyer-autodiff Luu");
-  const MatrixXs running_H_codegen =
-      assemble_running_cost_hessian(runningModelCG, runningDataCG);
-  const MatrixXs running_H_direct =
-      assemble_running_cost_hessian(runningModelD, runningDataD);
-  check_codegen_matrix_abs_approx(running_H_codegen, running_H_direct, tol_diff,
-                                  "freeflyer-autodiff running GN Hessian");
+    check_codegen_matrix_approx(runningDataCG->xnext, runningDataD->xnext,
+                                tol_x, "freeflyer-autodiff xnext");
+    BOOST_CHECK_CLOSE(runningDataCG->cost, runningDataD->cost, Scalar(1e-10));
+    check_codegen_matrix_approx(runningDataCG->Lx, runningDataD->Lx, tol_diff,
+                                "freeflyer-autodiff Lx");
+    check_codegen_matrix_approx(runningDataCG->Lu, runningDataD->Lu, tol_diff,
+                                "freeflyer-autodiff Lu");
+    check_codegen_matrix_approx(runningDataCG->Fx, runningDataD->Fx, tol_diff,
+                                "freeflyer-autodiff Fx");
+    check_codegen_matrix_approx(runningDataCG->Fu, runningDataD->Fu, tol_diff,
+                                "freeflyer-autodiff Fu");
+    check_codegen_matrix_finite(runningDataCG->Lxx, "freeflyer-autodiff Lxx");
+    check_codegen_matrix_finite(runningDataCG->Lxu, "freeflyer-autodiff Lxu");
+    check_codegen_matrix_finite(runningDataCG->Luu, "freeflyer-autodiff Luu");
+    const MatrixXs running_H_codegen =
+        assemble_running_cost_hessian(runningModelCG, runningDataCG);
+    const MatrixXs running_H_direct =
+        assemble_running_cost_hessian(runningModelD, runningDataD);
+    check_codegen_matrix_abs_approx(running_H_codegen, running_H_direct,
+                                    tol_diff,
+                                    "freeflyer-autodiff running GN Hessian");
+  }
 
   runningModelD->calc(runningDataD, x_rand);
   runningModelD->calcDiff(runningDataD, x_rand);
